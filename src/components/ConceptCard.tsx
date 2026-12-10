@@ -11,7 +11,17 @@ export function ConceptCard({ c, count, compact }: { c: Concept; count?: number;
         {count !== undefined && <span className="pill">{count}×</span>}
       </div>
       <p>{c.what}</p>
-      {!compact && (
+      {compact ? (
+        <details className="more">
+          <summary>How to spot it & more theory</summary>
+          <ul>
+            {c.spot.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+          {c.theory && <p className="theory">{c.theory}</p>}
+        </details>
+      ) : (
         <>
           <div className="concept-sub">How to spot it</div>
           <ul>
@@ -19,6 +29,12 @@ export function ConceptCard({ c, count, compact }: { c: Concept; count?: number;
               <li key={s}>{s}</li>
             ))}
           </ul>
+          {c.theory && (
+            <details className="more">
+              <summary>More theory</summary>
+              <p className="theory">{c.theory}</p>
+            </details>
+          )}
         </>
       )}
       <div className="habit">

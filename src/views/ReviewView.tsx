@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Analysis, Ply } from '../lib/analysis';
-import { formatEval, winPct, findThreat, timeCap } from '../lib/analysis';
+import { formatEval, winPct, findThreat, timeCap, phaseOf, type Phase } from '../lib/analysis';
 import type { Color } from '../lib/board';
 import { getEngine } from '../lib/engine';
 import { explainMove, pvToSan, type Explanation } from '../lib/explain';
-import { conceptFor } from '../lib/concepts';
 import { LABELS, ARROW_COLORS } from '../lib/labels';
 import { acceptableMoves } from '../lib/practice';
 import { Board, type BoardArrow } from '../components/Board';
 import { EvalGraph } from '../components/EvalGraph';
 import { MoveList } from '../components/MoveList';
-import { ConceptCard } from '../components/ConceptCard';
+import { CoachDetails } from '../components/CoachDetails';
 import { Report } from '../components/Report';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -33,6 +32,11 @@ interface Explore {
   evalText?: string;
   whiteWin?: number;
   replyPv?: string[];
+  bestPv?: string[];
+  threatPv?: string[];
+  winBefore?: number;
+  drop?: number;
+  phase?: Phase;
 }
 interface Try {
   ply: number;
@@ -214,7 +218,7 @@ export function ReviewView({ analysis, onSetYou, initialPly }: { analysis: Analy
       });
       setExplore((cur) =>
         cur && cur.uci === uci && cur.fen === fromFen
-          ? { ...cur, loading: false, explanation, label, evalText: formatEval(evalLine), whiteWin: winAfter, replyPv: reply?.pv }
+          ? { ...cur, loading: false, explanation, label, evalText: formatEval(evalLine), whiteWin: winAfter, replyPv: reply?.pv, bestPv: lines[0]?.pv, threatPv: threat?.pv, winBefore, drop, phase: phaseOf(fromFen, next?.index ?? 30) }
           : cur,
       );
     })();
@@ -325,14 +329,15 @@ export function ReviewView({ analysis, onSetYou, initialPly }: { analysis: Analy
                 }}
               />
             ) : explore ? (
-              <ExplorePanel e={explore} onBack={() => setExplore(null)} onLine={(pv, title, base) => setPreview({ baseFen: base, pv, step: 1, title })} />
+              <ExplorePanel e={explore} onBack={() => setExplore(null)} onLine={(base, pv, title, step) => setPreview({ baseFen: base, pv, step: step ?? 1, title })} />
             ) : (
               <>
                 {ply ? (
                   <PlyPanel
                     ply={ply}
+                    plies={plies}
                     you={you}
-                    onLine={(base, pv, title) => setPreview({ baseFen: base, pv, step: 1, title })}
+                    onLine={(base, pv, title, step) => setPreview({ baseFen: base, pv, step: step ?? 1, title })}
                     onTry={() => {
                       setPreview(null);
                       setTryMode({ ply: ply.index, status: 'thinking' });
@@ -383,96 +388,20 @@ function Badge({ label }: { label: string }) {
   );
 }
 
-function Lines({
-  e,
-  fenBefore,
-  fenAfter,
-  lines,
-  reply,
-  threat,
-  onLine,
-}: {
-  e: Explanation;
-  fenBefore: string;
-  fenAfter: string;
-  lines: { pv: string[] }[];
-  reply: { pv: string[] } | null;
-  threat: { pv: string[] } | null;
-  onLine: (base: string, pv: string[], title: string) => void;
-}) {
-  const nullFen = (() => {
-    const p = fenBefore.split(' ');
-    p[1] = p[1] === 'w' ? 'b' : 'w';
-    p[3] = '-';
-    return p.join(' ');
-  })();
-  return (
-    <div className="lines">
-      {e.bestSan && lines[0] && (
-        <button className="line best" onClick={() => onLine(fenBefore, lines[0].pv.slice(0, 10), 'Better line')}>
-          <b>Better line</b> {e.bestLine}
-        </button>
-      )}
-      {reply && e.replyLine && (
-        <button className="line reply" onClick={() => onLine(fenAfter, reply.pv.slice(0, 10), 'What happens next')}>
-          <b>What happens next</b> {e.replyLine}
-        </button>
-      )}
-      {threat && e.threatLine && (
-        <button className="line threat" onClick={() => onLine(nullFen, threat.pv.slice(0, 6), 'The threat')}>
-          <b>The threat</b> {e.threatLine}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Explained({ e }: { e: Explanation }) {
-  const concepts = [...new Set(e.tags.map((t) => conceptFor(t)).filter(Boolean))].slice(0, 2);
-  return (
-    <>
-      {e.bad.length > 0 && (
-        <div className="reasons bad">
-          <div className="reasons-title">What went wrong</div>
-          <ul>
-            {e.bad.map((r, i) => (
-              <li key={i}>{r.text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {e.good.length > 0 && (
-        <div className="reasons good">
-          <div className="reasons-title">{e.bestSan ? `Why ${e.bestSan} is better` : 'Why it works'}</div>
-          <ul>
-            {e.good.map((r, i) => (
-              <li key={i}>{r.text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {concepts.length > 0 && (
-        <div className="concepts">
-          <div className="reasons-title">The lesson</div>
-          {concepts.map((c) => (
-            <ConceptCard key={c!.id} c={c!} compact />
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
+type OnLine = (base: string, pv: string[], title: string, step?: number) => void;
 
 function PlyPanel({
   ply,
+  plies,
   you,
   onLine,
   onTry,
   opening,
 }: {
   ply: Ply;
+  plies: Ply[];
   you: Color | null;
-  onLine: (base: string, pv: string[], title: string) => void;
+  onLine: OnLine;
   onTry: () => void;
   opening: string | null;
 }) {
@@ -480,6 +409,26 @@ function PlyPanel({
   const yours = !you || ply.color === you;
   const best = ply.lines[0];
   const bestSan = best ? pvToSan(ply.fenBefore, best.pv, 1).replace(/^\d+\.+/, '') : '';
+  const earlier = plies.filter((p) => p.color === ply.color && p.index < ply.index).map((p) => p.uci);
+  const details = (
+    <CoachDetails
+      e={e ?? null}
+      fenBefore={ply.fenBefore}
+      fenAfter={ply.fenAfter}
+      san={ply.san}
+      uci={ply.uci}
+      color={ply.color}
+      phase={ply.phase}
+      drop={ply.drop}
+      winBefore={ply.winBefore}
+      winAfter={ply.winAfter}
+      bestPv={best?.pv ?? null}
+      replyPv={ply.reply?.pv ?? null}
+      threatPv={ply.threat?.pv ?? null}
+      earlier={earlier}
+      onLine={onLine}
+    />
+  );
   return (
     <div className="ply-panel">
       <div className="ply-head">
@@ -491,48 +440,32 @@ function PlyPanel({
       {e ? (
         <>
           <h3 className="headline">{e.headline}</h3>
-          <div className="winchange">
-            {sideName(ply.color)}'s winning chances: <strong>{e.winChange}</strong>
-          </div>
           {yours && ply.drop >= 5 && (
             <button className="primary try" onClick={onTry}>
               🎯 Find the better move yourself
             </button>
           )}
-          <Explained e={e} />
-          <Lines e={e} fenBefore={ply.fenBefore} fenAfter={ply.fenAfter} lines={ply.lines} reply={ply.reply} threat={ply.threat} onLine={onLine} />
+          {details}
         </>
       ) : (
         <div className="quiet">
-          {ply.label === 'book' && <p>Book move{opening ? `: ${opening}` : ''}. This is standard opening theory.</p>}
-          {ply.label === 'forced' && <p>The only legal move.</p>}
-          {ply.label === 'best' && <p>The engine's top choice. Nothing to add.</p>}
+          {ply.label === 'book' && <p className="headline small">Book move{opening ? `: ${opening}` : ''}. This is standard opening theory.</p>}
+          {ply.label === 'forced' && <p className="headline small">The only legal move.</p>}
+          {ply.label === 'best' && <p className="headline small">The engine's top choice.</p>}
           {(ply.label === 'excellent' || ply.label === 'good') && (
-            <p>
-              A solid move. The engine slightly preferred <strong>{bestSan}</strong>, but the difference is small (
-              {ply.drop.toFixed(1)}% winning chances).
+            <p className="headline small">
+              A solid move. The engine slightly preferred <strong>{bestSan}</strong>, but the difference is small ({ply.drop.toFixed(1)}% winning
+              chances).
             </p>
           )}
-          {best && ply.label !== 'best' && ply.label !== 'book' && ply.label !== 'forced' && (
-            <button className="line best" onClick={() => onLine(ply.fenBefore, best.pv.slice(0, 10), 'Engine line')}>
-              <b>Engine line</b> {pvToSan(ply.fenBefore, best.pv, 7)}
-            </button>
-          )}
+          {details}
         </div>
       )}
     </div>
   );
 }
 
-function ExplorePanel({
-  e,
-  onBack,
-  onLine,
-}: {
-  e: Explore;
-  onBack: () => void;
-  onLine: (pv: string[], title: string, base: string) => void;
-}) {
+function ExplorePanel({ e, onBack, onLine }: { e: Explore; onBack: () => void; onLine: OnLine }) {
   return (
     <div className="ply-panel explore">
       <div className="ply-head">
@@ -556,14 +489,23 @@ function ExplorePanel({
                 ? `${e.san} is fine, but ${e.explanation.bestSan} was a little more precise.`
                 : e.explanation.headline.replace(/^\w+: /, '')}
           </h3>
-          <Explained e={e.explanation} />
-          <div className="lines">
-            {e.explanation.replyLine && e.replyPv && (
-              <button className="line reply" onClick={() => onLine(e.replyPv!.slice(0, 10), 'What happens next', e.fenAfter)}>
-                <b>What happens next</b> {e.explanation.replyLine}
-              </button>
-            )}
-          </div>
+          <CoachDetails
+            e={e.explanation}
+            fenBefore={e.fen}
+            fenAfter={e.fenAfter}
+            san={e.san}
+            uci={e.uci}
+            color={e.fen.split(' ')[1] as Color}
+            phase={e.phase ?? 'middlegame'}
+            drop={e.drop ?? 0}
+            winBefore={e.winBefore ?? 50}
+            winAfter={e.whiteWin ?? 50}
+            bestPv={e.bestPv ?? null}
+            replyPv={e.replyPv ?? null}
+            threatPv={e.threatPv ?? null}
+            earlier={[]}
+            onLine={onLine}
+          />
         </>
       )}
       <p className="muted small">Keep dragging pieces to try more ideas from this position.</p>
