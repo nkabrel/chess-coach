@@ -371,3 +371,146 @@ export function principlesFor(opts: {
 
   return out.slice(0, 3);
 }
+
+// ---------------- "what the position asked for" ----------------
+
+export interface Priority {
+  need: string; // what the position called for, in general terms
+  served: boolean | null; // did the played move address it? null = not judged
+  verdict: string;
+}
+
+const CENTER = [27, 28, 35, 36];
+const distToCenter = (s: number) => Math.min(...CENTER.map((c) => Math.max(Math.abs(file(s) - file(c)), Math.abs(rank(s) - rank(c)))));
+
+/**
+ * The general priority of the position for the side to move, and whether the played move served it.
+ * This is the "zoom out" view: not "Qf6 was better", but "here you should be developing".
+ */
+export function positionPriority(opts: { fenBefore: string; uci: string; san: string; phase: Phase; threatened: boolean; ignoredThreat: boolean; drop?: number }): Priority | null {
+  const p = positionPriorityRaw(opts);
+  // A general rule never overrules a move the engine rates as (near) best: say why the exception is fine.
+  if (p && p.served === false && (opts.drop ?? 99) < 2)
+    return { ...p, served: null, verdict: `◦ ${opts.san} breaks this general rule, but here it works for a concrete reason. Rules of thumb give way to calculation when there is a real tactic.` };
+  return p;
+}
+
+function positionPriorityRaw(opts: { fenBefore: string; uci: string; san: string; phase: Phase; threatened: boolean; ignoredThreat: boolean }): Priority | null {
+  const { fenBefore, uci, san, phase } = opts;
+  const b = fromFen(fenBefore);
+  const S = fenBefore.split(' ')[1] as Color;
+  const O = opp(S);
+  const fullmove = Number(fenBefore.split(' ')[5]);
+  const from = sqIndex(uci.slice(0, 2));
+  const to = sqIndex(uci.slice(2, 4));
+  const mover = b[from];
+  if (!mover) return null;
+  const after = applyUci(b, uci);
+  const f = features(b, S);
+  const fAfter = features(after, S);
+  const castling = fenBefore.split(' ')[2];
+  const canCastle = S === 'w' ? /[KQ]/.test(castling) : /[kq]/.test(castling);
+  const isCastle = san.startsWith('O-O');
+  const yes = (t: string): Priority['verdict'] => `✓ ${san} ${t}`;
+  const no = (t: string) => `✗ ${san} ${t}`;
+
+  if (f.inCheck) return null;
+
+  if (opts.threatened) {
+    return {
+      need: `Your opponent had a concrete threat. In positions like this, defence comes first: block, move the target, protect it, or counter with a bigger threat.`,
+      served: !opts.ignoredThreat,
+      verdict: opts.ignoredThreat ? no("didn't address the threat.") : yes('dealt with it.'),
+    };
+  }
+
+  const loose = hangingPieces(b, S);
+  if (loose.length) {
+    const h = loose[0];
+    const stillLoose = hangingPieces(after, S).some((x) => x.sq === (h.sq === from ? to : h.sq));
+    return {
+      need: `Your ${label(b, h.sq)} was loose (attacked more than defended). When a piece hangs, saving it (or making a bigger threat) is the priority.`,
+      served: !stillLoose,
+      verdict: stillLoose ? no('left it hanging.') : yes('took care of it.'),
+    };
+  }
+
+  const free = hangingPieces(b, O);
+  if (free.length && free[0].gain >= 1) {
+    const h = free[0];
+    const took = to === h.sq;
+    return {
+      need: `The ${label(b, h.sq)} was loose. When your opponent leaves material en prise, check first whether you can simply take it.`,
+      served: took,
+      verdict: took ? yes('grabbed it.') : no('left it alone. Did you check whether it was really defended?'),
+    };
+  }
+
+  if (phase === 'opening' || fullmove <= 12) {
+    const home = S === 'w' ? 0 : 7;
+    const devMove = (mover.type === 'n' || mover.type === 'b') && rank(from) === home;
+    if (f.undeveloped >= 2) {
+      const names = (S === 'w' ? ['b1', 'g1', 'c1', 'f1'] : ['b8', 'g8', 'c8', 'f8'])
+        .map((s) => ({ s, p: b[sqIndex(s)] }))
+        .filter((x) => x.p && x.p.color === S && (x.p.type === 'n' || x.p.type === 'b'))
+        .map((x) => `${NAME[x.p!.type]} on ${x.s}`);
+      const ok = devMove || isCastle || (mover.type === 'p' && [3, 4].includes(file(from)) && fullmove <= 4);
+      return {
+        need: `Move ${fullmove}, and ${f.undeveloped} minor pieces (${list(names)}) are still at home. In general, the opening priority is to develop them, fight for the centre and castle before starting any operation.`,
+        served: ok,
+        verdict: ok ? yes('follows that plan.') : no(`doesn't develop a piece or castle, so it costs time${mover.type === 'q' ? ' (and the queen can be chased with tempo)' : ''}.`),
+      };
+    }
+    if (f.kingInCenter && !f.castled && canCastle && fullmove >= 6) {
+      return {
+        need: 'Your pieces are mostly out but the king is still in the centre. In general, this is the moment to castle and connect the rooks.',
+        served: isCastle,
+        verdict: isCastle ? yes('castles.') : no('postpones castling, which is risky if the centre opens.'),
+      };
+    }
+  }
+
+  if (phase === 'endgame') {
+    const k = after.findIndex((p) => p?.type === 'k' && p.color === S);
+    const k0 = b.findIndex((p) => p?.type === 'k' && p.color === S);
+    if (f.passed.length) {
+      const pushed = mover.type === 'p' && f.passed.includes(sqName(from));
+      return {
+        need: `You have a passed pawn (${list(f.passed)}). In endgames, passed pawns are the main asset: escort and push them, with the king and rook supporting.`,
+        served: pushed || (mover.type === 'k' && distToCenter(k) <= distToCenter(k0)) || mover.type === 'r',
+        verdict: pushed ? yes('pushes it.') : mover.type === 'k' || mover.type === 'r' ? `◦ ${san} brings a piece to support.` : no("doesn't use it."),
+      };
+    }
+    if (k0 >= 0 && distToCenter(k0) >= 2) {
+      const ok = mover.type === 'k' && distToCenter(k) < distToCenter(k0);
+      return {
+        need: 'In the endgame the king becomes a fighting piece. In general, bring it towards the centre and the action.',
+        served: ok,
+        verdict: ok ? yes('activates the king.') : `◦ ${san} doesn't activate the king yet. That's fine only if there was something more urgent.`,
+      };
+    }
+  }
+
+  // middlegame: improve your worst piece
+  let worst = -1;
+  let worstMob = 99;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i];
+    if (!p || p.color !== S || !['n', 'b', 'r'].includes(p.type)) continue;
+    const mob = attacksFrom(b, i).filter((s) => !b[s] || b[s]!.color !== S).length;
+    if (mob < worstMob) {
+      worstMob = mob;
+      worst = i;
+    }
+  }
+  if (worst >= 0 && worstMob <= 2 && phase === 'middlegame') {
+    const moved = from === worst;
+    return {
+      need: `No forcing moves here. In quiet positions the classic plan is to improve your worst piece: the ${label(b, worst)} controls only ${worstMob} square${worstMob === 1 ? '' : 's'}.`,
+      served: moved,
+      verdict: moved ? yes('improves it.') : `◦ ${san} does something else. Fine if it has a clear purpose, but remember the passive ${NAME[b[worst]!.type]}.`,
+    };
+  }
+  void fAfter;
+  return null;
+}

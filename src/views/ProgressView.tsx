@@ -1,6 +1,7 @@
 import type { Analysis, Phase } from '../lib/analysis';
 import { conceptFor, CONCEPTS, CONSEQUENCE_TAGS } from '../lib/concepts';
 import { ConceptCard } from '../components/ConceptCard';
+import { gameHabits } from '../lib/habits';
 
 const PHASES: Phase[] = ['opening', 'middlegame', 'endgame'];
 
@@ -94,6 +95,29 @@ export function ProgressView({ games, onOpen }: { games: Analysis[]; onOpen: (id
           <ConceptCard c={CONCEPTS[focus]} count={(fell.get(focus) ?? 0) + (missed.get(focus) ?? 0)} />
         </div>
       )}
+
+      <div className="card">
+        <div className="reasons-title">Your habits across games</div>
+        {(() => {
+          const all = mine.map((g) => gameHabits(g, g.you!));
+          const labels = [...new Set(all.flatMap((h) => h.items.map((i) => i.label)))];
+          return labels.map((l) => {
+            const xs = all.flatMap((h) => h.items.filter((i) => i.label === l && i.ok !== null));
+            const ok = xs.filter((i) => i.ok).length;
+            return (
+              <div className="bar-row" key={l}>
+                <span>{l}</span>
+                <div className="bar">
+                  <i className="good" style={{ width: `${(ok / Math.max(1, xs.length)) * 100}%`, background: 'var(--l-best)' }} />
+                </div>
+                <b>
+                  {ok}/{xs.length}
+                </b>
+              </div>
+            );
+          });
+        })()}
+      </div>
 
       <div className="two-col">
         <div className="card">

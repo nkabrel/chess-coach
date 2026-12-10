@@ -1104,7 +1104,7 @@ button.pill.on {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 150px 1fr 48px;
+  grid-template-columns: 200px 1fr 48px;
   align-items: center;
   gap: 10px;
   margin: 7px 0;
@@ -1370,4 +1370,113 @@ button.pill.on {
   border-radius: 10px;
   padding: 10px 12px;
   margin: 8px 0 0 !important;
+}
+
+.priority {
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin: 10px 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--l-great);
+}
+.priority p {
+  margin: 4px 0;
+  font-size: 0.92rem;
+  color: var(--ink-2);
+}
+.priority .verdict {
+  font-weight: 600;
+  color: var(--ink);
+}
+.priority.ok .verdict {
+  color: var(--accent);
+}
+.priority.miss .verdict {
+  color: var(--danger);
+}
+.habits {
+  margin: 18px 0;
+}
+.habit-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.habit-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  flex: 0 0 22px;
+  margin-top: 2px;
+}
+.habit-row.ok .habit-mark {
+  background: var(--l-best);
+}
+.habit-row.miss .habit-mark {
+  background: var(--l-blunder);
+}
+.focus-box {
+  margin-top: 12px;
+  background: var(--accent-soft);
+  border-radius: 12px;
+  padding: 12px 14px 6px;
+}
+.focus-box ol {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.focus-box li {
+  margin: 4px 0;
+}
+.bar-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-card,
+.ai-bubble {
+  background: linear-gradient(135deg, var(--accent-soft), var(--bg));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+.ai-card p,
+.ai-bubble p {
+  margin: 6px 0;
+  line-height: 1.55;
+}
+.ai-card ol {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.ai-card li {
+  margin: 4px 0;
+}
+.ai-who {
+  font-family: var(--serif);
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+.ai-general {
+  font-weight: 600;
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}
+.linklike {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  font-size: inherit;
 }

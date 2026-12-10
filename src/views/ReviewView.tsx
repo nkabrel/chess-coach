@@ -62,7 +62,24 @@ function fenAfterLine(fen: string, pv: string[], steps: number) {
 const moveName = (p: Ply) => `${p.moveNumber}${p.color === 'w' ? '.' : '...'}${p.san}`;
 const sideName = (c: Color) => (c === 'w' ? 'White' : 'Black');
 
-export function ReviewView({ analysis, onSetYou, initialPly }: { analysis: Analysis; onSetYou: (c: Color) => void; initialPly?: number }) {
+export interface CoachState {
+  hasCode: boolean;
+  loading: boolean;
+  error?: string;
+  request: () => void;
+}
+
+export function ReviewView({
+  analysis,
+  onSetYou,
+  initialPly,
+  coach,
+}: {
+  analysis: Analysis;
+  onSetYou: (c: Color) => void;
+  initialPly?: number;
+  coach: CoachState;
+}) {
   const { plies, meta, you } = analysis;
   const [current, setCurrent] = useState<number>(() => initialPly ?? -1);
   const [tab, setTab] = useState<'coach' | 'report'>(initialPly !== undefined ? 'coach' : 'report');
@@ -306,7 +323,7 @@ export function ReviewView({ analysis, onSetYou, initialPly }: { analysis: Analy
         </div>
 
         {tab === 'report' ? (
-          <Report analysis={analysis} youName={youName} onJump={go} />
+          <Report analysis={analysis} youName={youName} onJump={go} coach={coach} />
         ) : (
           <div className="coach">
             {preview && !tryMode && (
@@ -336,6 +353,8 @@ export function ReviewView({ analysis, onSetYou, initialPly }: { analysis: Analy
                   <PlyPanel
                     ply={ply}
                     plies={plies}
+                    aiMoment={analysis.coach?.moments.find((m) => m.ply === ply.index) ?? null}
+                    coachLoading={coach.loading}
                     you={you}
                     onLine={(base, pv, title, step) => setPreview({ baseFen: base, pv, step: step ?? 1, title })}
                     onTry={() => {
@@ -393,6 +412,8 @@ type OnLine = (base: string, pv: string[], title: string, step?: number) => void
 function PlyPanel({
   ply,
   plies,
+  aiMoment,
+  coachLoading,
   you,
   onLine,
   onTry,
@@ -400,6 +421,8 @@ function PlyPanel({
 }: {
   ply: Ply;
   plies: Ply[];
+  aiMoment: { coach: string; general: string } | null;
+  coachLoading: boolean;
   you: Color | null;
   onLine: OnLine;
   onTry: () => void;
@@ -440,6 +463,19 @@ function PlyPanel({
       {e ? (
         <>
           <h3 className="headline">{e.headline}</h3>
+          {aiMoment ? (
+            <div className="ai-bubble">
+              <div className="ai-who">♞ Coach</div>
+              <p>{aiMoment.coach}</p>
+              {aiMoment.general && <p className="ai-general">{aiMoment.general}</p>}
+            </div>
+          ) : (
+            coachLoading && (
+              <p className="thinking small">
+                <span className="spinner" /> The coach is writing commentary…
+              </p>
+            )
+          )}
           {yours && ply.drop >= 5 && (
             <button className="primary try" onClick={onTry}>
               🎯 Find the better move yourself

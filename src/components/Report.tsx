@@ -3,6 +3,7 @@ import type { Color } from '../lib/board';
 import { LABELS } from '../lib/labels';
 import { conceptFor, tagLabel, CONSEQUENCE_TAGS } from '../lib/concepts';
 import { ConceptCard } from './ConceptCard';
+import { gameHabits, focusPoints } from '../lib/habits';
 
 const ORDER: Label[] = ['great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
 const PHASES: Phase[] = ['opening', 'middlegame', 'endgame'];
@@ -70,7 +71,17 @@ export function story(a: Analysis): string[] {
   return out;
 }
 
-export function Report({ analysis, youName, onJump }: { analysis: Analysis; youName: string | null; onJump: (i: number) => void }) {
+export function Report({
+  analysis,
+  youName,
+  onJump,
+  coach,
+}: {
+  analysis: Analysis;
+  youName: string | null;
+  onJump: (i: number) => void;
+  coach: { hasCode: boolean; loading: boolean; error?: string; request: () => void };
+}) {
   const { summary, plies, meta, you } = analysis;
   const me: Color = you ?? 'w';
   const tags = Object.entries(summary.tags[me])
@@ -98,6 +109,47 @@ export function Report({ analysis, youName, onJump }: { analysis: Analysis; youN
         <Ring value={summary.accuracy.b} label={`${meta.black}${you === 'b' ? ' (you)' : ''}`} />
       </div>
 
+      <div className="ai-card">
+        <div className="ai-who">♞ Coach's commentary</div>
+        {analysis.coach ? (
+          <>
+            <p>{analysis.coach.summary}</p>
+            {analysis.coach.takeaways.length > 0 && (
+              <>
+                <div className="reasons-title">For your next games</div>
+                <ol>
+                  {analysis.coach.takeaways.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ol>
+              </>
+            )}
+            <p className="muted small">
+              Written by an AI from the engine's analysis. Every move and tactic it mentions comes from Stockfish.{' '}
+              <button className="linklike" onClick={coach.request} disabled={coach.loading}>
+                Rewrite
+              </button>
+            </p>
+          </>
+        ) : coach.loading ? (
+          <p className="thinking">
+            <span className="spinner" /> The coach is writing commentary on your game…
+          </p>
+        ) : coach.hasCode ? (
+          <>
+            {coach.error && <p className="error small">{coach.error}</p>}
+            {!analysis.you && <p className="muted small">Choose which side you played first, so the coach knows whom to talk to.</p>}
+            <button className="primary" onClick={coach.request} disabled={!analysis.you}>
+              {coach.error ? 'Try again' : "Get the coach's commentary"}
+            </button>
+          </>
+        ) : (
+          <p className="muted small">
+            Optional: enter an access code on the Games page to get conversational commentary on top of the analysis below.
+          </p>
+        )}
+      </div>
+
       <table className="counts">
         <tbody>
           {ORDER.map((l) => (
@@ -118,6 +170,35 @@ export function Report({ analysis, youName, onJump }: { analysis: Analysis; youN
           <p key={i}>{s}</p>
         ))}
       </div>
+
+      {you && (() => {
+        const h = gameHabits(analysis, you);
+        const focus = focusPoints(h);
+        return (
+          <div className="habits">
+            <div className="reasons-title">Your habits report card</div>
+            {h.items.map((it) => (
+              <div key={it.label} className={`habit-row ${it.ok ? 'ok' : 'miss'}`}>
+                <span className="habit-mark">{it.ok ? '✓' : '✗'}</span>
+                <div>
+                  <b>{it.label}</b>
+                  <div className="muted small">{it.detail}</div>
+                </div>
+              </div>
+            ))}
+            {focus.length > 0 && (
+              <div className="focus-box">
+                <div className="reasons-title">Next game, focus on</div>
+                <ol>
+                  {focus.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {moments.length > 0 && (
         <div className="moments">

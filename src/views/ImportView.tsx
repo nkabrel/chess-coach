@@ -4,6 +4,7 @@ import { splitPgns } from '../lib/analysis';
 import type { Color } from '../lib/board';
 import { fetchChessCom, fetchLichess, type RemoteGame } from '../lib/importers';
 import type { Settings } from '../lib/store';
+import { checkCode } from '../lib/coachAI';
 
 interface Props {
   games: Analysis[];
@@ -38,6 +39,23 @@ export function ImportView({ games, settings, onSettings, onAnalyse, onOpen, onD
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
+  const [code, setCode] = useState(settings.coachCode);
+  const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const saveCode = async () => {
+    const c = code.trim();
+    if (!c) {
+      onSettings({ ...settings, coachCode: '' });
+      setCodeMsg({ ok: true, text: 'AI coach switched off. The built-in coach still explains everything.' });
+      return;
+    }
+    setCodeMsg({ ok: true, text: 'Checking…' });
+    const r = await checkCode(c);
+    if (r.ok) {
+      onSettings({ ...settings, coachCode: c });
+      setCodeMsg({ ok: true, text: '✓ Code accepted. New analyses will include the coach’s commentary.' });
+    } else setCodeMsg({ ok: false, text: r.error ?? 'Code not accepted.' });
+  };
 
   const pgns = splitPgns(text);
 
@@ -184,6 +202,20 @@ export function ImportView({ games, settings, onSettings, onAnalyse, onOpen, onD
               ))}
             </div>
             <div className="muted small">{DEPTHS.find((d) => d.d === settings.depth)?.note}</div>
+          </div>
+          <div className="depth">
+            <div className="muted small">AI coach commentary (optional): enter your access code</div>
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveCode();
+              }}
+            >
+              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="access code" autoComplete="off" type="password" />
+              <button className="ghost">{settings.coachCode ? 'Update' : 'Save'}</button>
+            </form>
+            {codeMsg && <div className={`small ${codeMsg.ok ? 'muted' : 'error'}`}>{codeMsg.text}</div>}
           </div>
         </section>
       </div>

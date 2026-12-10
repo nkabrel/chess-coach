@@ -3,7 +3,7 @@ import type { Explanation } from '../lib/explain';
 import type { Phase } from '../lib/analysis';
 import type { Color } from '../lib/board';
 import { conceptFor, CONSEQUENCE_TAGS } from '../lib/concepts';
-import { narrateLine, positionOverview, principlesFor, evalWords, PHASE_PLAN } from '../lib/describe';
+import { narrateLine, positionOverview, principlesFor, evalWords, positionPriority, PHASE_PLAN } from '../lib/describe';
 import { ConceptCard } from './ConceptCard';
 
 export interface DetailInput {
@@ -68,6 +68,19 @@ export function CoachDetails(d: DetailInput) {
       }),
     [d.fenBefore, d.uci, d.bestPv, d.phase, d.drop, e, d.earlier],
   );
+  const priority = useMemo(
+    () =>
+      positionPriority({
+        fenBefore: d.fenBefore,
+        uci: d.uci,
+        san: d.san,
+        phase: d.phase,
+        threatened: !!e?.threatLine,
+        ignoredThreat: !!e?.tags.includes('ignored_threat'),
+        drop: d.drop,
+      }),
+    [d.fenBefore, d.uci, d.san, d.phase, e],
+  );
   const concepts = e
     ? [...new Map(e.tags.filter((t) => !CONSEQUENCE_TAGS.has(t)).map((t) => conceptFor(t)).filter(Boolean).map((c) => [c!.id, c!])).values()].slice(0, 2)
     : [];
@@ -101,6 +114,14 @@ export function CoachDetails(d: DetailInput) {
           <b>{d.phase[0].toUpperCase() + d.phase.slice(1)}.</b> {PHASE_PLAN[d.phase].replace(/^[^:]+: (.)/, (_m, c: string) => c.toUpperCase())}
         </p>
       </details>
+
+      {priority && (
+        <div className={`priority ${priority.served === true ? 'ok' : priority.served === false ? 'miss' : ''}`}>
+          <div className="reasons-title">Zoom out: what the position asked for</div>
+          <p>{priority.need}</p>
+          <p className="verdict">{priority.verdict}</p>
+        </div>
+      )}
 
       {e && e.bad.length > 0 && (
         <div className="reasons bad">

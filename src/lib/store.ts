@@ -75,14 +75,15 @@ export function schedule(p: Puzzle, correct: boolean): Puzzle {
 export interface Settings {
   usernames: string[];
   depth: number;
+  coachCode: string;
 }
 
 export function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem('cc-settings') ?? '{}');
-    return { usernames: s.usernames ?? [], depth: s.depth ?? 14 };
+    return { usernames: s.usernames ?? [], depth: s.depth ?? 14, coachCode: s.coachCode ?? '' };
   } catch {
-    return { usernames: [], depth: 14 };
+    return { usernames: [], depth: 14, coachCode: '' };
   }
 }
 

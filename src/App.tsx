@@ -3,6 +3,7 @@ import { analyseGame, type Analysis, type Progress, summarise } from './lib/anal
 import type { Color } from './lib/board';
 import { allGames, deleteGame, deletePuzzlesOfGame, getGame, loadSettings, saveGame, savePuzzle, saveSettings, type Settings } from './lib/store';
 import { puzzlesFrom } from './lib/practice';
+import { requestCoach } from './lib/coachAI';
 import { ImportView } from './views/ImportView';
 import { ReviewView } from './views/ReviewView';
 import { PracticeView } from './views/PracticeView';
@@ -25,6 +26,7 @@ export default function App() {
   const [current, setCurrent] = useState<Analysis | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [coachStatus, setCoachStatus] = useState<Record<string, { loading: boolean; error?: string }>>({});
 
   // summaries are cheap, so always recompute them (keeps old saves in line with the latest scoring)
   const fresh = (g: Analysis): Analysis => ({ ...g, summary: summarise(g.plies) });
@@ -49,6 +51,22 @@ export default function App() {
     saveSettings(s);
   };
 
+  // Optional AI commentary (only with an access code). Runs in the background; the rule-based coach is always there.
+  const fetchCoach = async (a: Analysis, code = settings.coachCode) => {
+    if (!code) return;
+    setCoachStatus((m) => ({ ...m, [a.id]: { loading: true } }));
+    try {
+      const coach = await requestCoach(a, code);
+      const updated = { ...a, coach };
+      await saveGame(updated);
+      setCurrent((cur) => (cur && cur.id === a.id ? { ...cur, coach } : cur));
+      setCoachStatus((m) => ({ ...m, [a.id]: { loading: false } }));
+      void refresh();
+    } catch (e) {
+      setCoachStatus((m) => ({ ...m, [a.id]: { loading: false, error: e instanceof Error ? e.message : String(e) } }));
+    }
+  };
+
   const analyse = async (pgn: string, you: Color | null) => {
     setError(null);
     setProgress({ stage: 'Starting the engine', done: 0, total: 1 });
@@ -59,6 +77,7 @@ export default function App() {
       await refresh();
       setCurrent(a);
       nav(`/review/${a.id}`);
+      if (a.you) void fetchCoach(a);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -68,11 +87,12 @@ export default function App() {
 
   const setYou = async (c: Color) => {
     if (!current) return;
-    const a = { ...current, you: c, summary: summarise(current.plies) };
+    const a = { ...current, you: c, summary: summarise(current.plies), coach: undefined };
     await saveGame(a);
     for (const p of puzzlesFrom(a)) await savePuzzle(p);
     setCurrent(a);
     void refresh();
+    void fetchCoach(a);
   };
 
   const remove = async (id: string) => {
@@ -135,7 +155,18 @@ export default function App() {
             )}
             {route.view === 'review' &&
               (current && current.id === route.id ? (
-                <ReviewView key={`${current.id}-${current.you}-${route.ply ?? ''}`} analysis={current} onSetYou={setYou} initialPly={route.ply} />
+                <ReviewView
+                  key={`${current.id}-${current.you}-${route.ply ?? ''}`}
+                  analysis={current}
+                  onSetYou={setYou}
+                  initialPly={route.ply}
+                  coach={{
+                    hasCode: !!settings.coachCode,
+                    loading: !!coachStatus[current.id]?.loading,
+                    error: coachStatus[current.id]?.error,
+                    request: () => void fetchCoach(current),
+                  }}
+                />
               ) : (
                 <div className="center muted">Loading game…</div>
               ))}

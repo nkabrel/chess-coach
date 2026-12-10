@@ -4,6 +4,7 @@ import { getEngine, type EngineLine } from './engine';
 import { fromFen, nonPawnMaterial, type Color } from './board';
 import openings from '../data/openings.json';
 import { explainMove, type Explanation } from './explain';
+import type { CoachAI } from './coachAI';
 
 export type Label =
   | 'book'
@@ -63,6 +64,7 @@ export interface Analysis {
   you: Color | null;
   createdAt: number;
   summary: GameSummary;
+  coach?: CoachAI; // optional AI commentary, cached once fetched
 }
 
 export interface GameSummary {
